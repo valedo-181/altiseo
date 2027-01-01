@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildImagePrompt, imageAlt, isLegacyImagePrompt, isOwnImage, IMAGE_STYLE } from "./prompt.ts";
+import sharp from "sharp";
+import { toWebImage } from "./web.ts";
 import { findImageUrl, generateImage, higgsfieldKey } from "./higgsfield.ts";
 
 test("la demande d'image impose la photo réaliste, sans texte ni visage", () => {
@@ -90,4 +92,17 @@ test("pannes : la raison est dite (délai, réseau, modèle inconnu, paramètre 
   assert.ok(!credits.ok && /solde/.test(credits.error));
   const param = await generateImage("p", { ...key, fetcher: async () => json(422, { detail: [{ loc: ["body", "resolution"], msg: "id:tres-secret invalid" }] }) });
   assert.ok(!param.ok && /422/.test(param.error) && /resolution/.test(param.error) && !param.error.includes("tres-secret"));
+});
+
+test("une image lourde part en JPEG léger (aperçu WhatsApp), une image légère ou illisible reste telle quelle", async () => {
+  const noise = Buffer.from(Array.from({ length: 1280 * 720 * 3 }, (_, i) => (i * 7919 + ((i * i) % 251)) % 64 + 90));
+  const png = new Uint8Array(await sharp(noise, { raw: { width: 1280, height: 720, channels: 3 } }).png({ compressionLevel: 0 }).toBuffer());
+  const out = await toWebImage({ bytes: png, contentType: "image/png" });
+  assert.equal(out.contentType, "image/jpeg");
+  assert.ok(out.bytes.length < 600 * 1024, String(out.bytes.length));
+  assert.equal((await sharp(out.bytes).metadata()).width, 1280);
+  const small = { bytes: new Uint8Array(1000), contentType: "image/png" as const };
+  assert.equal(await toWebImage(small), small);
+  const broken = { bytes: new Uint8Array(600 * 1024), contentType: "image/png" as const };
+  assert.equal(await toWebImage(broken), broken);
 });

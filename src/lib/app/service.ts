@@ -18,6 +18,7 @@ import { slugify, uniqueSlug } from "@/lib/domain/slug";
 import { MAX_REGENERATIONS, type Article, type Integration, type Site } from "@/lib/domain/types";
 import { generateImage } from "@/lib/images/higgsfield";
 import { buildImagePrompt, imageAlt, isLegacyImagePrompt, isOwnImage, MAX_IMAGE_GENERATIONS } from "@/lib/images/prompt";
+import { toWebImage } from "@/lib/images/web";
 import { supabaseUrl } from "@/lib/supabase/url";
 import { dailyQueries, dailyTotals, exchangeCode, listProperties, refreshAccess, revokeToken } from "@/lib/search/google";
 import { buildReport, CHART_DAYS, matchProperty, PERIOD_DAYS, sampleRows } from "@/lib/search/report";
@@ -324,7 +325,7 @@ export async function removeArticleImage(workspaceId: string, articleId: string)
   return { ok: true, value: undefined };
 }
 
-/** Lit une image de notre propre stockage (jamais une autre adresse) pour l'envoyer au CMS. */
+/** Lit une image de notre propre stockage (jamais une autre adresse) pour l'envoyer au CMS, allégée si besoin. */
 async function ownImageBytes(a: Article): Promise<{ bytes: Uint8Array; contentType: "image/jpeg" | "image/png" | "image/webp" } | null> {
   if (a.imageDemo || !isOwnImage(a.imageUrl, supabaseUrl() ?? null)) return null;
   try {
@@ -332,7 +333,7 @@ async function ownImageBytes(a: Article): Promise<{ bytes: Uint8Array; contentTy
     const type = (r.headers.get("content-type") ?? "").split(";")[0].trim();
     if (!r.ok || (type !== "image/jpeg" && type !== "image/png" && type !== "image/webp")) return null;
     const bytes = new Uint8Array(await r.arrayBuffer());
-    return bytes.length && bytes.length <= 10 * 1024 * 1024 ? { bytes, contentType: type } : null;
+    return bytes.length && bytes.length <= 10 * 1024 * 1024 ? await toWebImage({ bytes, contentType: type }) : null;
   } catch {
     return null;
   }
